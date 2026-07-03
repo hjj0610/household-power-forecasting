@@ -1,0 +1,134 @@
+{
+  "raw_rows": 2075259,
+  "raw_columns": [
+    "Date",
+    "Time",
+    "Global_active_power",
+    "Global_reactive_power",
+    "Voltage",
+    "Global_intensity",
+    "Sub_metering_1",
+    "Sub_metering_2",
+    "Sub_metering_3"
+  ],
+  "raw_missing_rows": 25979,
+  "raw_missing_by_column": {
+    "Date": 0,
+    "Time": 0,
+    "Global_active_power": 25979,
+    "Global_reactive_power": 25979,
+    "Voltage": 25979,
+    "Global_intensity": 25979,
+    "Sub_metering_1": 25979,
+    "Sub_metering_2": 25979,
+    "Sub_metering_3": 25979
+  },
+  "raw_start": "2006-12-16 17:24:00",
+  "raw_end": "2010-11-26 21:02:00",
+  "daily_rows": 1441,
+  "daily_start": "2006-12-17",
+  "daily_end": "2010-11-26",
+  "dropped_boundary_days_start": [
+    "2006-12-16"
+  ],
+  "dropped_boundary_days_end": [],
+  "min_daily_records": 1000,
+  "low_record_days_interpolated": {
+    "2007-04-28": 21,
+    "2007-04-29": 0,
+    "2007-04-30": 576,
+    "2009-06-13": 30,
+    "2009-06-14": 0,
+    "2009-06-15": 985,
+    "2009-08-13": 549,
+    "2010-01-12": 893,
+    "2010-01-13": 0,
+    "2010-01-14": 298,
+    "2010-03-20": 232,
+    "2010-03-21": 621,
+    "2010-08-18": 0,
+    "2010-08-19": 0,
+    "2010-08-20": 0,
+    "2010-08-21": 0,
+    "2010-08-22": 152,
+    "2010-09-25": 236,
+    "2010-09-26": 0,
+    "2010-09-27": 0,
+    "2010-09-28": 287
+  },
+  "days_with_missing_before_interpolation": 21,
+  "missing_before_interpolation": {
+    "Global_active_power": 21,
+    "Global_reactive_power": 21,
+    "Sub_metering_1": 21,
+    "Sub_metering_2": 21,
+    "Sub_metering_3": 21,
+    "Voltage": 21,
+    "Global_intensity": 21
+  },
+  "target_mean": 1567.271728515625,
+  "target_std": 597.6602783203125,
+  "target_min": 250.29800415039062,
+  "target_max": 4773.38623046875,
+  "daily_csv": "generated at runtime and intentionally not committed",
+  "weather_note": "No external weather file was provided in the working directory; experiments use electric variables plus calendar features.",
+  "input_len": 90,
+  "horizons": [
+    90,
+    365
+  ],
+  "seeds": [
+    2026,
+    2027,
+    2028,
+    2029,
+    2030
+  ],
+  "device": "cpu",
+  "models": [
+    "lstm",
+    "transformer",
+    "cafe_fusion"
+  ],
+  "epochs": 45,
+  "patience": 9,
+  "train_ratio": 0.8,
+  "val_ratio": 0.15,
+  "feature_cols": [
+    "Global_active_power",
+    "Global_reactive_power",
+    "Voltage",
+    "Global_intensity",
+    "Sub_metering_1",
+    "Sub_metering_2",
+    "Sub_metering_3",
+    "Sub_metering_remainder",
+    "dayofweek_sin",
+    "dayofweek_cos",
+    "dayofyear_sin",
+    "dayofyear_cos",
+    "month_sin",
+    "month_cos",
+    "is_weekend"
+  ],
+  "window_summaries": {
+    "90": {
+      "total_samples": 1262,
+      "train_samples": 782,
+      "val_samples": 138,
+      "purged_samples": 89,
+      "test_samples": 253,
+      "first_test_forecast_start": "2009-12-20",
+      "first_test_forecast_end": "2010-03-19"
+    },
+    "365": {
+      "total_samples": 987,
+      "train_samples": 362,
+      "val_samples": 63,
+      "purged_samples": 364,
+      "test_samples": 198,
+      "first_test_forecast_start": "2009-05-14",
+      "first_test_forecast_end": "2010-05-13"
+    }
+  }
+}

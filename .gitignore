@@ -1,0 +1,20 @@
+.DS_Store
+.venv/
+tmp/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 原始数据超过 GitHub 常规单文件限制
+household_power_consumption.txt
+
+# 本地重跑产生的目录；最终结果保存在 results/ 与 report/figures/
+outputs*/
+
+# XeLaTeX 中间文件
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.synctex.gz
+report/report.pdf

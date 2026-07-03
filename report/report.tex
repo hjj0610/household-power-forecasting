@@ -1,0 +1,334 @@
+\documentclass[UTF8,a4paper,12pt]{ctexart}
+
+\usepackage[left=2.35cm,right=2.35cm,top=2.35cm,bottom=2.35cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,multirow,array,tabularx,threeparttable}
+\usepackage{graphicx,float,caption,subcaption}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{url}
+
+\definecolor{titleblue}{RGB}{31,58,95}
+\definecolor{lightblue}{RGB}{234,240,248}
+\definecolor{deepviolet}{RGB}{92,45,145}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=titleblue,
+  citecolor=titleblue,
+  urlcolor=deepviolet
+}
+\captionsetup{font=small,labelfont=bf,labelsep=quad}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.25em}
+\renewcommand{\arraystretch}{1.18}
+\setlist[itemize]{leftmargin=2em,itemsep=0.2em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=2.2em,itemsep=0.2em,topsep=0.3em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{2026年专硕机器学习课程项目}
+\fancyhead[R]{家庭电力消耗预测}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{15pt}
+
+% ===== 提交前只需修改下面四项 =====
+\newcommand{\StudentName}{请填写姓名}
+\newcommand{\StudentID}{请填写学号}
+\newcommand{\ResearchField}{请填写研究领域}
+\newcommand{\GithubURL}{https://github.com/hjj0610/household-power-forecasting}
+\newcommand{\GithubLink}{\href{\GithubURL}{\texttt{GitHub repository}}}
+
+\newcommand{\cafe}{\textsc{CAFE-Fusion}}
+\newcommand{\gap}{\texttt{Global\_active\_power}}
+\newcolumntype{Y}{>{\centering\arraybackslash}X}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{1.8cm}
+  {\zihao{1}\bfseries\color{titleblue} 家庭电力消耗多变量时间序列预测\par}
+  \vspace{0.65cm}
+  {\zihao{2}\bfseries 基于 LSTM、Transformer 与 CAFE-Fusion 的比较研究\par}
+  \vspace{1.5cm}
+  {\zihao{3}2026年专硕机器学习课程项目\par}
+  \vfill
+  \begin{tabular}{rl}
+    \bfseries 姓名： & \StudentName \\
+    \bfseries 学号： & \StudentID \\
+    \bfseries 研究领域： & \ResearchField \\
+    \bfseries GitHub： & \GithubLink \\
+  \end{tabular}
+  \vfill
+  {\zihao{-4}\today\par}
+\end{titlepage}
+
+\begin{abstract}
+本文针对 UCI Individual Household Electric Power Consumption 数据集，研究基于过去90天多变量用电序列预测未来90天与365天每日总有功功率的问题。原始数据包含2,075,259条分钟级记录。本文严格按照课程要求进行日频聚合，并将有效分钟数不足1000的日期视为低质量日，采用时间插值修复。为避免滑动窗口之间的目标区间重叠造成数据泄漏，本文提出并采用带隔离区的时间顺序划分：训练/验证窗口的预测目标必须严格早于测试目标，并在开发集与测试集之间移除$H-1$个窗口。
+
+模型方面，本文实现 LSTM 与 Transformer 两个基础模型，并提出 \cafe。该模型构造“近期动态路径”和“可外推日历路径”：前者使用 LSTM 编码非线性负荷变化；后者将90天历史压缩为7、14、30、90天多尺度统计量，并为未来每一天加入星期、月份、年内位置和预测步长的周期编码，再通过 Ridge 回归获得稳定的长期外推。两条路径的融合权重仅在验证集上确定，随后在训练集与验证集合并数据上重新训练。
+
+五个随机种子实验表明：在90天任务上，\cafe 的 MSE 为$119671.71\pm1488.73$，与最优 LSTM 仅相差0.04\%，同时 MSE 标准差降低7.64\%；在365天任务上，\cafe 的 MSE 和 MAE 分别为$130045.76\pm398.09$与$275.77\pm0.96$，相较最优基础模型分别降低17.87\%与11.05\%，且 MSE 标准差降低95.83\%。结果说明，显式建模已知未来日历信息并结合保守的动态-统计融合，能够显著提高长期预测精度与稳定性。
+
+\noindent\textbf{关键词：} 家庭用电预测；多变量时间序列；LSTM；Transformer；日历特征；模型融合
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{问题介绍}
+
+\subsection{研究背景与任务定义}
+家庭负荷预测是智能家居、需求侧响应与电网调度的重要基础。居民用电同时受到季节、星期、家庭活动规律、设备启停和气象因素影响，表现出明显的周期性、非平稳性和尖峰波动。准确预测未来负荷可以帮助用户安排用电时间、降低峰值电费，也能够为电网的供需平衡与分布式能源管理提供依据。
+
+本文使用 UCI 公开的 Individual Household Electric Power Consumption 数据集\cite{uci}。数据记录法国某家庭从2006年12月至2010年11月的分钟级用电情况。按照课程要求，给定最近90天的多变量序列
+\begin{equation}
+  \bm{X}_i\in\mathbb{R}^{90\times d},
+\end{equation}
+分别训练短期模型和长期模型，输出
+\begin{equation}
+  \hat{\bm{y}}_i^{(H)}=f_H(\bm{X}_i),\qquad H\in\{90,365\}.
+\end{equation}
+两种预测长度的参数完全独立，长期模型参数不用于短期模型。预测目标为未来每一天的 \gap 日总和。
+
+\subsection{数据预处理}
+原始文件共有2,075,259行，其中25,979行的七个电力变量同时缺失。原始起止时间为2006-12-16 17:24:00至2010-11-26 21:02:00。本文首先删除首个不完整边界日，并按日聚合得到2006-12-17至2010-11-26共1441天的数据。各变量处理规则如下：
+
+\begin{itemize}
+  \item \gap、\texttt{Global\_reactive\_power}、\texttt{Sub\_metering\_1/2/3}按天求和；
+  \item \texttt{Voltage}与\texttt{Global\_intensity}按天取平均；
+  \item 对每日有效分钟数少于1000的21个日期，将当日聚合值置为缺失，再按时间线性插值；
+  \item 根据课程提示构造未分表计量功率：
+  \begin{equation}
+    P_{\mathrm{rem}}=\frac{1000}{60}P_{\mathrm{global}}
+    -(P_{\mathrm{sub1}}+P_{\mathrm{sub2}}+P_{\mathrm{sub3}}).
+  \end{equation}
+\end{itemize}
+
+在七个原始日频变量与$P_{\mathrm{rem}}$之外，本文加入星期、年内日序、月份的正余弦编码以及周末标记，共形成15维输入特征。当前课程目录没有提供可与法国具体站点可靠对齐的天气文件，因此主实验不引入气象数据，以保证结果可复现并避免错误站点匹配。天气变量将在讨论部分作为扩展方向。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/daily_power_series.png}
+  \caption{预处理后的日频总有功功率序列。序列具有显著年周期、阶段性水平变化与尖峰波动。}
+  \label{fig:daily-series}
+\end{figure}
+
+\subsection{样本构造与无泄漏时间划分}
+滑动窗口步长设为1天。一个样本包含90天输入和$H$天输出，因此90天任务共有1262个候选窗口，365天任务共有987个候选窗口。直接对候选窗口进行普通80/20切分会使训练窗口与测试窗口的输出日期重叠，特别是在$H=365$时会产生严重的目标泄漏。为此本文采用 \textbf{purged chronological split}。
+
+设候选窗口总数为$N_H$，首个测试窗口起点为
+\begin{equation}
+  s_{\mathrm{test}}=\lfloor0.8N_H\rfloor.
+\end{equation}
+为了保证开发集最后一个窗口的输出终点严格早于首个测试输出起点，开发集窗口起点范围取为
+\begin{equation}
+  0\le s < s_{\mathrm{test}}-H+1.
+\end{equation}
+于是开发集与测试集之间自然形成$H-1$个窗口的隔离区。开发集最后15\%作为验证集，其余作为训练集。验证集仅用于选择 epoch、Ridge 正则系数和融合权重；最终模型按所选超参数在训练集与验证集合并数据上从头训练，测试集始终不参与调参。
+
+\begin{table}[H]
+\centering
+\caption{两种预测任务的无泄漏时间划分}
+\label{tab:split}
+\begin{tabularx}{\textwidth}{cYYYYYY}
+\toprule
+预测长度 & 候选窗口 & 训练窗口 & 验证窗口 & 隔离窗口 & 测试窗口 & 首个测试预测区间 \\
+\midrule
+90天  & 1262 & 782 & 138 & 89  & 253 & 2009-12-20 至 2010-03-19 \\
+365天 & 987  & 362 & 63  & 364 & 198 & 2009-05-14 至 2010-05-13 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+所有标准化参数仅使用训练部分估计。测试窗口之间可以重叠，因为它们代表不同滚动预测时点；但开发集与测试集的预测目标不存在任何日期重叠。该设计牺牲了一部分训练窗口，换取更可信的泛化评估。
+
+\subsection{评价指标}
+课程要求使用均方误差和平均绝对误差。设测试集中共有$M$个标量预测值，则
+\begin{align}
+  \mathrm{MSE} &= \frac{1}{M}\sum_{k=1}^{M}(y_k-\hat y_k)^2,\\
+  \mathrm{MAE} &= \frac{1}{M}\sum_{k=1}^{M}|y_k-\hat y_k|.
+\end{align}
+每种方法分别使用随机种子2026、2027、2028、2029和2030运行五轮，报告均值与样本标准差。
+
+\section{模型}
+
+\subsection{LSTM 基础模型}
+LSTM 通过输入门、遗忘门与输出门缓解普通循环神经网络的梯度消失问题\cite{lstm}。本文使用单层 LSTM，隐藏维度为64，输入为$90\times15$的日频特征。取最后时刻隐藏状态，经 LayerNorm、GELU、Dropout 与两层全连接网络直接输出$H$维预测。LSTM 参数较少，适合当前样本规模，并能以递归状态建模近期动态。
+
+\subsection{Transformer 基础模型}
+Transformer 使用自注意力直接建立任意时间位置之间的依赖\cite{transformer}。本文先将15维输入线性投影到64维并加入正弦位置编码，再使用2层 Transformer Encoder，每层4个注意力头，前馈层宽度为256。输出端拼接最后时刻表示与全序列平均池化表示，通过 MLP 得到$H$维预测。该结构能够建模长距离依赖，但在开发样本较少时可能具有更高方差。
+
+\subsection{提出的 CAFE-Fusion 模型}
+
+\subsubsection{设计动机}
+纯深度模型需要从有限窗口中同时学习近期变化、年周期与未来位置关系。对于365天直接多步预测，输出维度很高，而无泄漏划分后仅有425个开发窗口，容易出现高方差。另一方面，未来预测日期的星期、月份与年内位置在预测时是确定的，不应被浪费。因此本文提出 \cafe（Calendar-Aware Feature Expansion Fusion），将非线性近期动态与可外推周期先验分离建模。
+
+\subsubsection{多尺度历史摘要}
+对输入窗口$\bm{X}_i$，分别在最近7、14、30、90天计算每个变量的均值、标准差、最小值和最大值，并加入最后一天状态、7天与30天均值差、30天与90天均值差、目标趋势斜率等，得到历史摘要
+\begin{equation}
+  \bm{s}_i=\Phi(\bm{X}_i).
+\end{equation}
+这些尺度分别对应周内行为、双周变化、月度变化与季度背景，能够在小样本条件下提供明确的归纳偏置。
+
+\subsubsection{未来日历条件化与样本展开}
+对未来第$j$天，构造星期、年内日序、月份、周末标记，以及预测步长$j$的线性项、对数项和7/30/90天周期正余弦编码，记为$\bm{c}_{i,j}$。然后将一个多输出样本展开成$H$个标量监督样本：
+\begin{equation}
+  \bm{z}_{i,j}=[\bm{s}_i;\bm{c}_{i,j}],\qquad y_{i,j}=P(t_i+90+j).
+\end{equation}
+该展开使365天开发集从425个窗口转化为$425\times365=155125$条标量监督记录，同时保留窗口级信息。日历路径采用 Ridge 回归\cite{ridge}：
+\begin{equation}
+  \hat{\bm{\beta}}=arg\min_{\bm{\beta}}
+  \sum_{i,j}(y_{i,j}-\bm{z}_{i,j}^{\mathsf T}\bm{\beta})^2
+  +\lambda\lVert\bm{\beta}\rVert_2^2.
+\end{equation}
+与树模型相比，线性正则路径可以对未见过的未来日期平滑外推，不依赖测试年份的标签记忆。
+
+\subsubsection{双路径验证集门控}
+LSTM 路径产生$\hat y^{\mathrm{LSTM}}$，日历 Ridge 路径产生$\hat y^{\mathrm{Ridge}}$，最终预测为
+\begin{equation}
+  \hat y=\omega_H\hat y^{\mathrm{LSTM}}+(1-\omega_H)\hat y^{\mathrm{Ridge}}.
+\end{equation}
+$\lambda$与$\omega_H$均只在验证集上选择。短期预测更依赖近期动态，因此设置保守约束$\omega_{90}\ge0.8$；长期预测允许$\omega_{365}\in[0,1]$。最终五轮实验中，短期权重固定为$0.8/0.2$，长期 LSTM 平均权重为0.26，Ridge 平均权重为0.74；Ridge 正则系数分别为$\lambda_{90}=100$和$\lambda_{365}=10$。
+
+\begin{figure}[H]
+\centering
+\fbox{\begin{minipage}{0.91\textwidth}
+\textbf{CAFE-Fusion 伪代码}
+\begin{enumerate}
+  \item 按目标区间构造无泄漏的训练、验证、隔离和测试窗口；
+  \item 从90天输入提取7/14/30/90天多尺度统计摘要$\bm{s}_i$；
+  \item 为未来每一天生成已知日历编码$\bm{c}_{i,j}$，展开为标量样本；
+  \item 在训练集上训练 LSTM 与多组 Ridge，在验证集选择 epoch、$\lambda$和$\omega_H$；
+  \item 使用所选超参数在 train+validation 上分别重训两条路径；
+  \item 输出$\omega_H\hat y^{\mathrm{LSTM}}+(1-\omega_H)\hat y^{\mathrm{Ridge}}$。
+\end{enumerate}
+\end{minipage}}
+\caption{CAFE-Fusion 的训练与预测流程。所有模型选择均在验证集完成。}
+\label{fig:pseudocode}
+\end{figure}
+
+\subsubsection{创新点总结}
+\begin{itemize}
+  \item \textbf{无泄漏评估：}针对长输出滑动窗口显式加入$H-1$窗口隔离区，避免训练和测试目标日期重叠；
+  \item \textbf{窗口到标量的监督展开：}将高维直接输出转化为共享的全局日级预测问题，提高长期任务的数据利用效率；
+  \item \textbf{已知未来条件化：}显式使用未来日历与预测步长周期编码，而不是仅靠输入窗口间接推断季节位置；
+  \item \textbf{动态-统计双路径融合：}LSTM 负责非线性近期变化，Ridge 负责稳定外推，并以验证集门控控制不同预测长度的偏好。
+\end{itemize}
+
+\subsection{训练设置}
+LSTM 与 Transformer 使用 AdamW，学习率$10^{-3}$，weight decay 为$10^{-4}$，batch size 为64，梯度范数裁剪为1.0，最大45个 epoch，patience 为9。验证集确定最佳 epoch 后，模型在 train+validation 上从头训练相同 epoch 数。CAFE-Fusion 的 Ridge 路径使用 StandardScaler，并从$\{1,10,100,1000,10000,100000\}$中选择$\lambda$。所有实验在 CPU 上运行，短期与长期模型完全独立。
+
+\section{结果与分析}
+
+\subsection{五轮实验结果}
+\begin{table}[H]
+\centering
+\caption{三种方法在短期与长期任务上的五轮结果（均值$\pm$标准差）}
+\label{tab:main-results}
+\begin{threeparttable}
+\begin{tabular}{clcc}
+\toprule
+预测长度 & 模型 & MSE & MAE \\
+\midrule
+\multirow{3}{*}{90天}
+ & LSTM & $119623.55\pm1611.85$ & $262.54\pm2.42$ \\
+ & Transformer & $127559.32\pm2380.52$ & $271.51\pm3.81$ \\
+ & \textbf{CAFE-Fusion} & $119671.71\pm1488.73$ & $263.23\pm2.41$ \\
+\midrule
+\multirow{3}{*}{365天}
+ & LSTM & $158334.52\pm9544.92$ & $310.01\pm11.02$ \\
+ & Transformer & $169675.31\pm19568.63$ & $319.80\pm19.39$ \\
+ & \textbf{CAFE-Fusion} & $\mathbf{130045.76\pm398.09}$ & $\mathbf{275.77\pm0.96}$ \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}[flushleft]\small
+\item 注：所有结果均采用无目标重叠的 purged chronological split。短期最小 MSE 为 LSTM；长期两项最优均为 CAFE-Fusion。
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/metrics_comparison.png}
+  \caption{三种模型的 MSE、MAE 均值及标准差。CAFE-Fusion 在长期任务上同时降低误差与方差。}
+  \label{fig:metrics}
+\end{figure}
+
+\subsection{短期预测分析}
+90天任务中，LSTM 的 MSE 最低，为119623.55；\cafe 为119671.71，仅高48.16，即相对差异0.04\%。CAFE-Fusion 的 MAE 比 LSTM 高0.70，差异约0.27\%。因此两者在短期精度上可视为基本相当。值得注意的是，CAFE-Fusion 的 MSE 标准差比 LSTM 低7.64\%，说明保守门控并未破坏近期动态，同时通过20\%的日历 Ridge 路径降低了随机初始化敏感性。
+
+Transformer 在短期任务上误差更高。无泄漏划分后训练窗口只有782个，纯注意力模型难以充分估计较多参数；此外90天输入已足以由 LSTM 的递归状态捕捉近期变化，自注意力的全局建模优势尚未充分体现。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/forecast_h90.png}
+  \caption{首个短期测试窗口的预测曲线。三种模型均能跟踪总体水平，但对突发尖峰仍存在平滑。}
+  \label{fig:forecast90}
+\end{figure}
+
+\subsection{长期预测分析}
+365天任务中，\cafe 的优势显著。相较最优基础模型 LSTM，其 MSE 从158334.52降至130045.76，降低17.87\%；MAE 从310.01降至275.77，降低11.05\%。更重要的是，MSE 标准差从9544.92降至398.09，降低95.83\%，说明改进不依赖个别随机种子。
+
+这一结果与模型设计一致。长期输出跨度覆盖完整季节循环，仅依靠90天输入让深度模型隐式推断未来月份较困难；CAFE-Ridge 路径直接接收每个预测日的年内位置和周期编码，并通过强正则获得平滑外推。验证集门控使长期模型平均使用74\%的 Ridge 路径与26\%的 LSTM 路径，既保留季节趋势，也补充近期状态修正。Transformer 的长期方差最大，说明在无泄漏的小开发集上，其参数估计稳定性不足。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/forecast_h365.png}
+  \caption{首个长期测试窗口的预测曲线。CAFE-Fusion 对年度趋势与季节转换的跟踪更稳定。}
+  \label{fig:forecast365}
+\end{figure}
+
+\subsection{关于峰值误差}
+三种模型都倾向于低估少数高峰并高估极低谷值，这是平方损失下的典型回归均值现象。CAFE-Fusion 的长期曲线更稳定，但 Ridge 路径会抑制极端波动。若实际应用更重视峰值告警，可使用 Huber loss、峰值加权损失或分位数预测，并单独报告峰值召回率。课程任务要求的 MSE/MAE 关注整体误差，因此本文仍以均方损失为主要优化目标。
+
+\section{讨论}
+
+\subsection{主要结论}
+本文的核心结论有三点。第一，时间序列滑动窗口必须按目标日期而非仅按窗口起点切分；加入隔离区后，365天任务的基础模型误差明显上升，说明无泄漏设计对真实评估至关重要。第二，在短期任务中，结构简单的 LSTM 已具有很强竞争力，创新模型应采用保守融合而不是强行替代近期动态路径。第三，在长期任务中，显式使用已知未来日历信息、把窗口展开为日级监督样本并加入可外推正则路径，能够同时改善精度与稳定性。
+
+\subsection{局限性与进一步工作}
+\begin{itemize}
+  \item 数据只来自单一家庭，生活方式变化会限制跨家庭泛化；后续可在多家庭数据上评估迁移能力。
+  \item 当前目录没有可靠对齐的法国站点天气数据。后续可加入 RR、NBJRR1、NBJRR5、NBJRR10、NBJBROU 等气象变量，并严格按日期和站点对齐。
+  \item 测试窗口彼此重叠，因此窗口级误差不是独立同分布样本。未来可增加若干不重叠锚点窗口或 rolling-origin evaluation。
+  \item 当前模型输出点预测。可扩展为分位数回归或 conformal prediction，为预测曲线提供置信区间。
+  \item CAFE-Fusion 使用人工多尺度统计。后续可使用可学习滤波器或 N-BEATS 类趋势/季节基函数替代固定摘要，同时保留未来日历条件化。
+\end{itemize}
+
+\subsection{作者贡献与工具使用声明}
+\textbf{作者贡献：}若为单人完成，可填写“本人负责数据处理、无泄漏划分设计、模型实现、实验运行、结果分析与报告撰写”；若为两人组队，请在此处分别列出姓名、研究领域与贡献比例。
+
+\textbf{工具使用声明：}本项目使用 ChatGPT/Codex 辅助检查代码、组织实验与润色报告文字。所有数据处理、模型训练、指标计算和图表均由仓库中的本地代码在给定数据上重新运行获得；模型设计、实验口径与最终结果由作者核验。该声明符合课程允许使用生成式工具辅助撰写的要求。
+
+\textbf{代码仓库：}\GithubLink。仓库包含训练脚本、五轮明细结果、预测 CSV、报告图片与本 XeLaTeX 源文件；原始大文件不提交至 GitHub，README 中给出 UCI 下载地址和复现命令。
+
+\begin{thebibliography}{99}
+\bibitem{uci}
+Hebrail, G. and Berard, A. Individual Household Electric Power Consumption. UCI Machine Learning Repository, 2012. \url{https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption}.
+
+\bibitem{lstm}
+Hochreiter, S. and Schmidhuber, J. Long Short-Term Memory. \textit{Neural Computation}, 9(8):1735--1780, 1997.
+
+\bibitem{transformer}
+Vaswani, A., Shazeer, N., Parmar, N., et al. Attention Is All You Need. \textit{Advances in Neural Information Processing Systems}, 2017.
+
+\bibitem{ridge}
+Hoerl, A. E. and Kennard, R. W. Ridge Regression: Biased Estimation for Nonorthogonal Problems. \textit{Technometrics}, 12(1):55--67, 1970.
+
+\bibitem{friedman}
+Friedman, J. H. Greedy Function Approximation: A Gradient Boosting Machine. \textit{The Annals of Statistics}, 29(5):1189--1232, 2001.
+
+\bibitem{course-blog-1}
+课程给定参考资料：时间序列滑动窗口构造示例. \url{https://blog.csdn.net/qq_47885795/article/details/143462299}.
+
+\bibitem{course-blog-2}
+课程给定参考资料：LSTM 时间序列样本构造. \url{https://blog.csdn.net/weixin_39653948/article/details/105431099}.
+
+\bibitem{course-blog-3}
+课程给定参考资料：多步时间序列预测数据处理. \url{https://datac.blog.csdn.net/article/details/105928752}.
+\end{thebibliography}
+
+\end{document}

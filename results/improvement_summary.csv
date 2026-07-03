@@ -1,0 +1,3 @@
+horizon,best_baseline,baseline_mse,cafe_fusion_mse,mse_change_pct,baseline_mae,cafe_fusion_mae,mae_change_pct
+90,LSTM,119623.545313,119671.709375,0.0403,262.537921,263.233795,0.2651
+365,LSTM,158334.515625,130045.759375,-17.8664,310.007306,275.766296,-11.0452
